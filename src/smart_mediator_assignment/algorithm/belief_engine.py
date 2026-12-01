@@ -123,6 +123,8 @@ class BeliefEngine:
         estimate_va's sigma is the square root of a covariance, NaN when that is negative."""
         if not math.isfinite(global_sigma) or global_sigma <= 0:
             raise ValueError(f"VA fit sigma must be finite and positive, got {global_sigma!r}")
+        # read twice below, so a one-shot iterator is taken in once
+        mediator_ids = list(mediator_ids)
         vas = va.get_va_dict()
         wanted = set(mediator_ids)
         bad = _non_finite({m: v for m, v in vas.items() if m in wanted}) + \

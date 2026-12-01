@@ -39,6 +39,12 @@ def test_start_takes_va_as_mean_and_given_sd_as_prior():
     assert engine.history[1] == ([], [])
 
 
+def test_start_accepts_any_iterable_of_mediator_ids():
+    # the ids are read twice, so a one-shot iterator must not come out empty the second time
+    engine = started({1: 0.2}, {1: 0.1}, (m for m in [1, 9]))
+    assert sorted(engine.mu) == [1, 9]
+
+
 def test_mediator_missing_from_va_starts_at_global_prior():
     # run_RCT_sim.py:227 — a mediator with no VA estimate starts at (0, sd_global)
     engine = started({1: 0.2}, {1: 0.1, 9: 0.05}, [1, 9], global_sigma=0.3)
