@@ -17,7 +17,7 @@ from .core import (
     MediatorProfile,
     MediatorRoster,
 )
-from .solver import LPSolver, QPSolver, AssignmentDistribution
+from .solver import LPSolver, QPSolver, AssignmentDistribution, SolverError
 from .algorithm import (
     compute_posterior,
     update_belief,
@@ -71,6 +71,7 @@ __all__ = [
     # Solver
     "LPSolver",
     "QPSolver",
+    "SolverError",
     "AssignmentDistribution",
     # Algorithm - Bayesian
     "compute_posterior",

@@ -6,7 +6,7 @@ from typing import Dict, List, Optional, Tuple, Union
 import numpy as np
 import scipy.sparse as sp
 
-from .base import BaseSolver, AssignmentDistribution, eligible_mediators_for_case
+from .base import BaseSolver, AssignmentDistribution, SolverError, eligible_mediators_for_case
 from ..core.types import MediatorId, CaseId, CaseLoads, MediatorVAs, MedByCrtCaseType
 from ..core.case import CaseProtocol
 from ..config import AlgorithmConfig
@@ -339,7 +339,7 @@ class QPSolver(BaseSolver):
             m.optimize()
 
             if m.Status not in (GRB.OPTIMAL, GRB.SUBOPTIMAL):
-                raise RuntimeError(f"Gurobi solve failed with status: {m.Status}")
+                raise SolverError(f"Gurobi solve failed with status: {m.Status}")
             if m.Status == GRB.SUBOPTIMAL:
                 warnings.warn(
                     f"Gurobi did not solve to optimality (status: {m.Status}); "
@@ -396,7 +396,7 @@ class QPSolver(BaseSolver):
                 stacklevel=2,
             )
         else:
-            raise RuntimeError(
+            raise SolverError(
                 f"OSQP solve failed with status: {self._res.info.status}"
             )
 
@@ -564,7 +564,7 @@ class QPSolver(BaseSolver):
 
         # Reject a non-finite iterate (e.g. Gurobi SUBOPTIMAL returning NaNs) - not a valid assignment.
         if not np.isfinite(z).all():
-            raise RuntimeError("QP solver returned a non-finite primal solution")
+            raise SolverError("QP solver returned a non-finite primal solution")
 
         if collect_stats:
             self.last_solve_stats = self._build_solve_stats(P, q, A, z, wall_clock_s)

@@ -9,6 +9,11 @@ from ..core.case import CaseProtocol
 AssignmentDistribution = Dict[CaseId, List[Tuple[MediatorId, float]]]
 
 
+class SolverError(RuntimeError):
+    """The solver ended without a usable assignment (an infeasible or unsolved status, or a
+    non-finite solution), as opposed to a bug or bad input to the call."""
+
+
 def eligible_mediators_for_case(
     case: CaseProtocol,
     med_by_court_case_type: MedByCrtCaseType,
