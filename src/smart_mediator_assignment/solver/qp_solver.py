@@ -281,7 +281,11 @@ class QPSolver(BaseSolver):
             # mediator's assignment probability by more than 0.7 points
             eps_abs=1e-5,
             eps_rel=1e-5,
-            max_iter=100000,
+            # at 1e-5 about 3% of production-sized solves still took over 30 s (Heroku's request
+            # limit) and some never converged within 100,000 iterations; on 94 such problems the
+            # answer at 5,000 iterations had the same top mediator as the full solve. An iteration
+            # count rather than a time limit keeps the answer the same on every machine and run.
+            max_iter=5000,
             scaled_termination=True,
             warm_starting=True,
             adaptive_rho=True,

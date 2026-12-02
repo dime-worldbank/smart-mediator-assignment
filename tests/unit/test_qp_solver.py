@@ -414,3 +414,54 @@ def test_osqp_solves_to_1e5_tolerance(monkeypatch):
                       referral_date=date(2023, 1, 1), p_value=0.5)
     solver.solve([case], phantom_cases=[], current_day=date(2023, 1, 1))
     assert (settings["eps_abs"], settings["eps_rel"]) == (1e-5, 1e-5)
+
+
+@pytest.mark.skipif(osqp_missing, reason="osqp extra not installed")
+def test_osqp_stops_after_5000_iterations(monkeypatch):
+    """At 1e-5 about 3% of production-sized solves took over 30 s (Heroku's request limit), and some
+    never converged within 100,000 iterations. On 94 replay problems needing more than 5,000
+    iterations, the answer at 5,000 had the same top mediator as the full solve."""
+    import osqp
+    from smart_mediator_assignment import QPSolver
+
+    settings = {}
+    real_setup = osqp.OSQP.setup
+
+    def record(self, *args, **kwargs):
+        settings.update(kwargs)
+        return real_setup(self, *args, **kwargs)
+
+    monkeypatch.setattr(osqp.OSQP, "setup", record)
+    solver = QPSolver(capacity=3, lambda_penalty=1.0, time_horizon=10, valid_mediators=[1, 2],
+                      mediator_case_loads={1: 0, 2: 1}, mediator_vas={1: 0.1, 2: -0.05},
+                      med_by_court_case_type={"MILIMANI": {"Family group": [1, 2]}})
+    case = SimpleCase(id=1, case_type="Family group", court_station="MILIMANI",
+                      referral_date=date(2023, 1, 1), p_value=0.5)
+    solver.solve([case], phantom_cases=[], current_day=date(2023, 1, 1))
+    assert settings["max_iter"] == 5000
+
+
+@pytest.mark.skipif(osqp_missing, reason="osqp extra not installed")
+def test_qp_stopped_at_the_iteration_limit_returns_the_iterate_it_reached():
+    """A solve stopped at max_iter with a primal iterate is used, with a warning: the cap is the
+    fallback for slow solves, not a failure."""
+    import numpy as np
+    from smart_mediator_assignment import QPSolver
+
+    class _Info:
+        status = "maximum iterations reached"
+
+    class _Res:
+        info = _Info()
+        x = np.array([0.5, 0.5])
+
+    class _Prob:
+        def solve(self):
+            return _Res()
+
+    solver = QPSolver(capacity=1, lambda_penalty=1.0, time_horizon=10,
+                      valid_mediators=[1], mediator_case_loads={1: 0},
+                      mediator_vas={1: 0.1}, med_by_court_case_type={})
+    solver._prob = _Prob()
+    with pytest.warns(UserWarning, match="max iterations"):
+        assert list(solver._solve_model()) == [0.5, 0.5]
