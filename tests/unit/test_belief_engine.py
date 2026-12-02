@@ -11,7 +11,6 @@ from smart_mediator_assignment import (
     VAEstimationResult,
     compute_posterior,
     estimate_va,
-    estimate_va_as_of,
     initial_mediator_sds,
     VAEstimationConfig,
 )
@@ -182,53 +181,3 @@ def test_initial_sd_skips_cases_without_a_prediction():
     ]
     sds = initial_mediator_sds(cases, _va_with_predictions({1: 0.4}), [7], as_of)
     assert sds[7] == 0.3  # one usable case left
-
-
-def test_estimate_va_as_of_is_the_fit_as_of_that_date():
-    cases = [
-        _case(i, (i % 3) + 1, i % 2, date(2022, 1, 1), date(2022, 1, 10), date(2022, 2, 1))
-        for i in range(12)
-    ]
-    as_of = datetime(2023, 6, 1)
-    expected = estimate_va(cases, VAEstimationConfig(reference_date=as_of),
-                           start_date=datetime(2016, 4, 6), end_date=as_of)
-    result = estimate_va_as_of(cases, as_of=as_of.date(), start_date=date(2016, 4, 6))
-    assert result.get_va_dict() == expected.get_va_dict()
-    assert result.sigma == expected.sigma
-
-
-def test_estimate_va_as_of_ignores_cases_referred_after_as_of():
-    base = [
-        _case(i, (i % 3) + 1, i % 2, date(2022, 1, 1), date(2022, 1, 10), date(2022, 2, 1))
-        for i in range(12)
-    ]
-    later = _case(99, 1, 1, date(2023, 7, 1), date(2023, 7, 2), date(2023, 7, 3))
-    as_of = date(2023, 6, 1)
-    with_later = estimate_va_as_of(base + [later], as_of, date(2016, 4, 6))
-    assert 99 not in with_later.get_p_pred_dict()
-    assert with_later.get_va_dict() == estimate_va_as_of(base, as_of, date(2016, 4, 6)).get_va_dict()
-
-
-def test_estimate_va_as_of_ignores_cases_appointed_before_start_date():
-    base = [
-        _case(i, (i % 3) + 1, i % 2, date(2022, 1, 1), date(2022, 1, 10), date(2022, 2, 1))
-        for i in range(12)
-    ]
-    early = [
-        _case(100 + i, 1, 1, date(2015, 1, 1), date(2015, 1, 10), date(2015, 2, 1))
-        for i in range(6)
-    ]
-    as_of = date(2023, 6, 1)
-    with_early = estimate_va_as_of(base + early, as_of, date(2016, 4, 6))
-    assert not {100 + i for i in range(6)} & set(with_early.get_p_pred_dict())
-    assert with_early.get_va_dict() == estimate_va_as_of(base, as_of, date(2016, 4, 6)).get_va_dict()
-
-
-def test_estimate_va_as_of_keeps_unappointed_cases_for_prediction():
-    base = [
-        _case(i, (i % 3) + 1, i % 2, date(2022, 1, 1), date(2022, 1, 10), date(2022, 2, 1))
-        for i in range(12)
-    ]
-    waiting = _case(200, None, None, date(2023, 5, 1), None, None, status="PENDING")
-    result = estimate_va_as_of(base + [waiting], date(2023, 6, 1), date(2016, 4, 6))
-    assert 200 in result.get_p_pred_dict()

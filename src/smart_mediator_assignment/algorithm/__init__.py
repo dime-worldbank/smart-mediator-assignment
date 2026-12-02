@@ -21,6 +21,7 @@ from .va_estimation import (
     VAEstimationResult,
     VAModel,
     estimate_va,
+    estimate_va_as_of,
     estimate_va_from_prepared,
 )
 from .case_types import (
@@ -29,7 +30,6 @@ from .case_types import (
 )
 from .belief_engine import (
     BeliefEngine,
-    estimate_va_as_of,
     initial_mediator_sds,
 )
 from .unmapped_cells import classify_unmapped_cell, mediator_treatment_shares
