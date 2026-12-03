@@ -289,6 +289,10 @@ class QPSolver(BaseSolver):
             scaled_termination=True,
             warm_starting=True,
             adaptive_rho=True,
+            # re-tune rho every 50 iterations (OSQP 1.x's default, spelled out so a future default
+            # can't change it); a time-based schedule would make a capped solve's answer depend on
+            # machine load
+            adaptive_rho_interval=50,
         )
 
     def _make_gurobi_env(self):
