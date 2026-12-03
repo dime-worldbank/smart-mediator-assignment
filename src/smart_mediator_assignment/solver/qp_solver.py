@@ -6,7 +6,7 @@ from typing import Dict, List, Optional, Tuple, Union
 import numpy as np
 import scipy.sparse as sp
 
-from .base import BaseSolver, AssignmentDistribution, eligible_mediators_for_case
+from .base import BaseSolver, AssignmentDistribution, SolverError, eligible_mediators_for_case
 from ..core.types import MediatorId, CaseId, CaseLoads, MediatorVAs, MedByCrtCaseType
 from ..core.case import CaseProtocol
 from ..config import AlgorithmConfig
@@ -276,12 +276,23 @@ class QPSolver(BaseSolver):
             u=u,
             verbose=False,
             polishing=True,
-            eps_abs=1e-6,
-            eps_rel=1e-6,
-            max_iter=100000,
+            # 1e-6 took up to 121 s on production-sized problems (1 real + ~320 shadow cases,
+            # ~1,800 mediators), too slow for a web request; 1e-5 took 4-14 s and moved no
+            # mediator's assignment probability by more than 0.7 points
+            eps_abs=1e-5,
+            eps_rel=1e-5,
+            # at 1e-5 about 3% of production-sized solves still took over 30 s (Heroku's request
+            # limit) and some never converged within 100,000 iterations; on 94 such problems the
+            # answer at 5,000 iterations had the same top mediator as the full solve. An iteration
+            # count rather than a time limit keeps the answer the same on every machine and run.
+            max_iter=5000,
             scaled_termination=True,
             warm_starting=True,
             adaptive_rho=True,
+            # re-tune rho every 50 iterations (OSQP 1.x's default, spelled out so a future default
+            # can't change it); a time-based schedule would make a capped solve's answer depend on
+            # machine load
+            adaptive_rho_interval=50,
         )
 
     def _make_gurobi_env(self):
@@ -336,7 +347,7 @@ class QPSolver(BaseSolver):
             m.optimize()
 
             if m.Status not in (GRB.OPTIMAL, GRB.SUBOPTIMAL):
-                raise RuntimeError(f"Gurobi solve failed with status: {m.Status}")
+                raise SolverError(f"Gurobi solve failed with status: {m.Status}")
             if m.Status == GRB.SUBOPTIMAL:
                 warnings.warn(
                     f"Gurobi did not solve to optimality (status: {m.Status}); "
@@ -393,7 +404,7 @@ class QPSolver(BaseSolver):
                 stacklevel=2,
             )
         else:
-            raise RuntimeError(
+            raise SolverError(
                 f"OSQP solve failed with status: {self._res.info.status}"
             )
 
@@ -561,7 +572,7 @@ class QPSolver(BaseSolver):
 
         # Reject a non-finite iterate (e.g. Gurobi SUBOPTIMAL returning NaNs) - not a valid assignment.
         if not np.isfinite(z).all():
-            raise RuntimeError("QP solver returned a non-finite primal solution")
+            raise SolverError("QP solver returned a non-finite primal solution")
 
         if collect_stats:
             self.last_solve_stats = self._build_solve_stats(P, q, A, z, wall_clock_s)

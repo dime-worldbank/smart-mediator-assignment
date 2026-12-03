@@ -148,6 +148,52 @@ class VAModel:
             court_type=court_type, appt_month=arrival_date.month, quasiyear=0,
         )
 
+    def to_dict(self) -> Dict:
+        """JSON-safe form. Coefficient tables are [level, coefficient] pairs because numeric
+        levels (appt_month, quasiyear) would become strings as JSON object keys; a NaN
+        coefficient is stored as None, since Postgres JSON has no NaN."""
+        def plain(value):
+            if isinstance(value, (bool, np.bool_)):
+                return bool(value)
+            if isinstance(value, (int, np.integer)):
+                return int(value)
+            if isinstance(value, (float, np.floating)):
+                return float(value)
+            return str(value)
+
+        return {
+            'intercept': float(self.intercept),
+            'coefficients': {
+                str(var): [
+                    [plain(level), None if pd.isna(coef) else float(coef)]
+                    for level, coef in table.items()
+                ]
+                for var, table in self.coefficients.items()
+            },
+            'small_court_stations': sorted(self.small_court_stations),
+            'small_case_types': sorted(self.small_case_types),
+            'quasiyear_anchor': (
+                None if self.quasiyear_anchor is None
+                else pd.Timestamp(self.quasiyear_anchor).isoformat()
+            ),
+            'merged_quasiyear': None if self.merged_quasiyear is None else int(self.merged_quasiyear),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict) -> "VAModel":
+        anchor = data.get('quasiyear_anchor')
+        return cls(
+            intercept=data['intercept'],
+            coefficients={
+                var: {level: float('nan') if coef is None else coef for level, coef in pairs}
+                for var, pairs in data['coefficients'].items()
+            },
+            small_court_stations=frozenset(data.get('small_court_stations', ())),
+            small_case_types=frozenset(data.get('small_case_types', ())),
+            quasiyear_anchor=None if anchor is None else pd.Timestamp(anchor).to_pydatetime(),
+            merged_quasiyear=data.get('merged_quasiyear'),
+        )
+
 
 @dataclass
 class VAEstimationResult:
@@ -713,4 +759,39 @@ def _fit_and_score(
         case_predictions=case_predictions,
         sigma=float(sigma),
         model=model,
+    )
+
+
+def _as_datetime(day: Union[date, datetime]) -> datetime:
+    if isinstance(day, datetime):
+        return day
+    return datetime(day.year, day.month, day.day)
+
+
+def estimate_va_as_of(
+    cases: List[CaseProtocol],
+    as_of: Union[date, datetime],
+    start_date: Union[date, datetime],
+) -> VAEstimationResult:
+    """The VA fit as it would run on `as_of`.
+
+    `cases` must reflect what was known on `as_of`: a case concluded later is still PENDING
+    with no conclusion date or outcome. Cases referred after `as_of`, and cases appointed
+    before `start_date`, are ignored; cases not yet appointed are kept for prediction. Case
+    ages (the 180-day and pending rules) are measured from `as_of`.
+    """
+    as_of_dt = _as_datetime(as_of)
+    start_dt = _as_datetime(start_date)
+    # estimate_va applies its own start_date window only when end_date precedes the
+    # reference date, which is never the case here, so the start is enforced on the input
+    known = [
+        c for c in cases
+        if c.referral_date is not None and _as_datetime(c.referral_date) <= as_of_dt
+        and (c.mediator_appointment_date is None or _as_datetime(c.mediator_appointment_date) >= start_dt)
+    ]
+    return estimate_va(
+        known,
+        VAEstimationConfig(reference_date=as_of_dt),
+        start_date=start_dt,
+        end_date=as_of_dt,
     )

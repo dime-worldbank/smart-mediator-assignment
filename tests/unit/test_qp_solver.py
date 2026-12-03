@@ -1,7 +1,7 @@
 import importlib.util
 import pytest
 from datetime import date, timedelta
-from smart_mediator_assignment import SimpleCase, AlgorithmConfig
+from smart_mediator_assignment import SimpleCase, AlgorithmConfig, SolverError
 
 osqp_missing = importlib.util.find_spec("osqp") is None
 gurobi_missing = importlib.util.find_spec("gurobipy") is None
@@ -50,8 +50,25 @@ def test_qp_infeasible_status_raises():
                       valid_mediators=[1], mediator_case_loads={1: 0},
                       mediator_vas={1: 0.1}, med_by_court_case_type={})
     solver._prob = _Prob()
-    with pytest.raises(RuntimeError, match="primal infeasible"):
+    # SolverError, so callers can tell a failed solve from a bug; a RuntimeError, as before
+    with pytest.raises(SolverError, match="primal infeasible"):
         solver._solve_model()
+    assert issubclass(SolverError, RuntimeError)
+
+
+@pytest.mark.skipif(osqp_missing, reason="osqp extra not installed")
+def test_qp_non_finite_solution_is_a_solver_error(monkeypatch):
+    import numpy as np
+    from smart_mediator_assignment import QPSolver
+
+    solver = QPSolver(capacity=3, lambda_penalty=1.0, time_horizon=10, valid_mediators=[1, 2],
+                      mediator_case_loads={1: 0, 2: 1}, mediator_vas={1: 0.1, 2: -0.05},
+                      med_by_court_case_type={"MILIMANI": {"Family group": [1, 2]}})
+    monkeypatch.setattr(QPSolver, "_solve_model", lambda self: np.full(self._n_var, np.nan))
+    case = SimpleCase(id=1, case_type="Family group", court_station="MILIMANI",
+                      referral_date=date(2023, 1, 1), p_value=0.5)
+    with pytest.raises(SolverError, match="non-finite"):
+        solver.solve([case], phantom_cases=[], current_day=date(2023, 1, 1))
 
 
 @pytest.mark.skipif(osqp_missing, reason="osqp extra not installed")
@@ -373,3 +390,29 @@ def test_gurobi_lambda_zero_all_cases_past_is_finite():
     for cid in (1, 2, 3):
         assert all(math.isfinite(p) for _, p in dist[cid]), cid
         assert abs(sum(p for _, p in dist[cid]) - 1.0) < 1e-6, cid
+
+
+@pytest.mark.skipif(osqp_missing, reason="osqp extra not installed")
+def test_qp_stopped_at_the_iteration_limit_returns_the_iterate_it_reached():
+    """A solve stopped at max_iter with a primal iterate is used, with a warning: the cap is the
+    fallback for slow solves, not a failure."""
+    import numpy as np
+    from smart_mediator_assignment import QPSolver
+
+    class _Info:
+        status = "maximum iterations reached"
+
+    class _Res:
+        info = _Info()
+        x = np.array([0.5, 0.5])
+
+    class _Prob:
+        def solve(self):
+            return _Res()
+
+    solver = QPSolver(capacity=1, lambda_penalty=1.0, time_horizon=10,
+                      valid_mediators=[1], mediator_case_loads={1: 0},
+                      mediator_vas={1: 0.1}, med_by_court_case_type={})
+    solver._prob = _Prob()
+    with pytest.warns(UserWarning, match="max iterations"):
+        assert list(solver._solve_model()) == [0.5, 0.5]
